@@ -388,3 +388,31 @@ tail(order(predict(m2, type="response")), 16) -> inds1
 for (i in 1:16)image(im2 <- matrix(allm$train$images[inds[i],], 28)[,28:1])
 for (i in 1:16)image(im2 <- matrix(allm$train$images[inds1[i],], 28)[,28:1]) # nice!
 ```
+
+# Effect of the Number of Clusters - Yizhi Zhang
+#In the original code, we used 10 clusters because there are 10 different digits in the MNIST dataset. However, I want to see how changing the number of clusters affects the clustering results. I will compare 5, 10, 15, and 20 clusters using the first 5 PCs.
+
+```{r}
+x <- pca$x[, 1:5]
+y <- allm$train$labels
+
+set.seed(260)
+cl5 <- kmeans(x, 5, nstart = 10, iter.max = 50)
+cl10 <- kmeans(x, 10, nstart = 10, iter.max = 50)
+cl15 <- kmeans(x, 15, nstart = 10, iter.max = 50)
+cl20 <- kmeans(x, 20, nstart = 10, iter.max = 50)
+
+library(mclust)
+a5 <- adjustedRandIndex(cl5$cluster, y)
+a10 <- adjustedRandIndex(cl10$cluster, y)
+a15 <- adjustedRandIndex(cl15$cluster, y)
+a20 <- adjustedRandIndex(cl20$cluster, y)
+
+k <- c(5, 10, 15, 20)
+ari <- c(a5, a10, a15, a20)
+data.frame(k, ari)
+par(mfrow = c(1,1))
+plot(k, ari, type = "b",
+     xlab = "Number of Clusters", ylab = "Adjusted Rand Index")
+```
+
