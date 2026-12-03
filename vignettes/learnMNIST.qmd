@@ -87,9 +87,6 @@ all8 = order(allm$train$labels == 8)
 pairs(pca$x[all8, 1:5], pch = ".", col = colors[all8], main = "Pink digit 8 is here")
 ```
 
-
-
-```
 # From Monicaa718 
 The PCs are the predictors in `m1`, so it helps to see what they are.
 Each PC is a vector of 784 pixel weights (`pca$rotation`), so it can be drawn
