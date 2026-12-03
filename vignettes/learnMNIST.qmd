@@ -13,6 +13,9 @@ library(dslabs)
 if (!exists("allm")) allm = read_mnist()
 str(allm)
 library(irlba)
+```
+```{r oldcode}
+
 pca = prcomp_irlba(allm$train$images*1.0, 5)
 pairs(pca$x[,1:5], pch=".", col=factor(allm$train$labels))
 library(cluster)
@@ -23,6 +26,129 @@ mydf = data.frame(y = ifelse(allm$train$labels==4, 1, 0), pca$x)
 m1 = glm(y~., data=mydf, family="binomial")
 summary(m1)
 boxplot(split(predict(m1, type="response"), mydf$y))
+```
+```{r olddig}
+par(mfrow=c(4,4), mar=c(3,2,2,2))
+tail(order(predict(m1, type="response")), 16) -> inds
+for (i in 1:16)image(im1 <- matrix(allm$train$images[inds[i],], 28)[,28:1])
+```
+
+# Ethan Chen's changes (codex?)
+## Checking predictions of digit 4
+
+These are the same 16 training images, with their true labels and fitted
+probabilities of being a 4.
+
+```{r labeled-digits}
+#| fig-width: 7
+#| fig-height: 7
+saved_par = par(mfrow=c(4,4), mar=c(3,2,2,2))
+prob4 = predict(m1, type="response")
+for (j in inds) {
+  digit = matrix(allm$train$images[j,], 28)[,28:1]
+  image(digit, col=gray.colors(256, start=0, end=1), zlim=c(0,255),
+        axes=FALSE, asp=1, main=paste("Label:", allm$train$labels[j]))
+  mtext(paste("P(4):", round(prob4[j], 3)), side=1, line=1)
+}
+par(saved_par)
+```
+
+For the threshold comparison, I apply the existing PCA and model to the test
+images. A false positive is a non-4 classified as 4; a false negative is a 4
+classified as non-4.
+
+```{r threshold-comparison}
+test_pc = predict(pca, newdata=allm$test$images * 1.0)
+test_prob = predict(m1, newdata=as.data.frame(test_pc), type="response")
+test_four = allm$test$labels == 4
+
+thresholds = c(0.3, 0.5, 0.7)
+comparison = data.frame(threshold=thresholds, false_positives=0, false_negatives=0)
+
+for (j in 1:3) {
+  predicted_four = test_prob >= thresholds[j]
+  comparison$false_positives[j] = sum(predicted_four & !test_four)
+  comparison$false_negatives[j] = sum(!predicted_four & test_four)
+}
+comparison
+```
+
+Raising the threshold reduces false positives but misses more 4s.
+
+# From AnquioCai
+
+```{r ericacode}
+#increase pca here 
+pca = prcomp_irlba(allm$train$images*1.0, 20)
+# Highlight digit 8 in pink and show all other digits in grey
+# I do this because I want to seperate one digit from the others and check whether digit 8 has a distinct pattern
+colors = ifelse(allm$train$labels == 8, "deeppink", "grey80")
+all8 = order(allm$train$labels == 8)
+pairs(pca$x[all8, 1:5], pch = ".", col = colors[all8], main = "Pink digit 8 is here")
+```
+
+# From Monicaa718 
+The PCs are the predictors in `m1`, so it helps to see what they are.
+Each PC is a vector of 784 pixel weights (`pca$rotation`), so it can be drawn
+as a 28 x 28 image, the same way as a digit.  Ink on a red pixel raises the
+PC score and ink on a blue pixel lowers it (the sign of a PC is arbitrary).
+
+```{r pcimg}
+#| fig-width: 8
+#| fig-height: 2
+# pca keeps only a few PCs, so divide by the variance of all 784 pixels,
+# not by sum(pca$sdev^2)
+pve = pca$sdev^2/pca$totalvar
+par(mfrow=c(1,5), mar=c(1,1,2,1))
+for (j in 1:5) {
+  w = matrix(pca$rotation[,j], 28)[,28:1]
+  image(w, zlim=c(-1,1)*max(abs(w)), col=hcl.colors(64, "Blue-Red 3"),
+        axes=FALSE, asp=1, main=paste0("PC", j, ": ", round(100*pve[j], 1), "%"))
+}
+# mean PC1 score for each digit
+round(tapply(pca$x[,1], allm$train$labels, mean))
+```
+
+PC1 contrasts a ring (the shape of a 0) with a stroke through the centre
+(the shape of a 1), and 0 and 1 have the most extreme mean scores on PC1.
+Together the first 5 PCs explain `r round(100*sum(pve[1:5]))`% of the total
+pixel variance, so `m1` uses only part of the information in the images.
+
+# From Qinyu: New Section for my exploration:
+
+```{r}
+pca = prcomp_irlba(allm$train$images*1.0, 5)  # needed to restore
+cl1 = kmeans(pca$x, 10)
+show_digit = function(v, main = "")
+  image(1:28, 1:28, matrix(v, 28, 28)[, 28:1], col = gray.colors(256, 1, 0),
+        axes = FALSE, xlab = "", ylab = "", main = main)
+centers = cl1$centers %*% t(pca$rotation) + matrix(pca$center, 10, 784, byrow = TRUE)
+par(mfrow = c(1, 10), mar = c(.5, .5, 1.5, .5))
+for (j in 1:10) show_digit(centers[j, ], paste0("cl", j - 1))
+sum(apply(table(cl1$cluster, allm$train$labels), 1, max)) / 60000
+
+```
+
+# From Isleta
+```{r}
+par(mfrow=c(4,4), mar=c(3,2,2,2))
+tail(order(predict(m1, type="response")), 16) -> inds
+for (i in 1:16)
+  image(im1 <- matrix(allm$train$images[inds[i],], 28)[,28:1])
+```
+
+I added a visualization of digits that the logistic regression model incorrectly classifies as digit 4.
+```{r}
+probs = predict(m1, type="response")
+wrong = which(allm$train$labels != 4 & probs >= 0.5)
+tail(wrong[order(probs[wrong])], 16) -> inds_wrong
+
+par(mfrow=c(4,4), mar=c(3,2,2,2))
+for (i in inds_wrong)
+  image(matrix(allm$train$images[i,], 28)[,28:1],
+        main=paste("Actual:", allm$train$labels[i],
+                   "Prob:", round(probs[i], 2)),
+        asp=1, axes=FALSE)
 ```
 
 # Here is material from Jialing Yuan
@@ -35,12 +161,111 @@ boxplot(
   ylab = "Predicted probability of being 4"
 )
 ```
-## Digits 6, 7, and 9 tend to receive higher predicted probabilities of being 4, especially digit 9. This suggests that the model has more difficulty distinguishing these digits from 4.
+
+Digits 6, 7, and 9 tend to receive higher predicted probabilities of being 4, especially digit 9. This suggests that the model has more difficulty distinguishing these digits from 4.
+
 ```{r dig}
-par(mfrow=c(4,4), mar=c(3,2,2,2))
+par(mfrow=c(4,4), mar=c(0.5,0.5,0.5,0.5))
+
 tail(order(predict(m1, type="response")), 16) -> inds
-for (i in 1:16)image(im1 <- matrix(allm$train$images[inds[i],], 28)[,28:1])
+
+for (i in 1:16)
+  image(matrix(allm$train$images[inds[i],], 28)[,28:1],
+        col=gray.colors(256),
+        axes=FALSE,
+        asp=1)
+
+par(mfrow=c(1,1))
 ```
+PCA with 20 principal components
+
+```{r}
+pca20 = prcomp_irlba(allm$train$images * 1.0, 20)
+cl20 = kmeans(pca20$x, 10)
+table(cl20$cluster-1, allm$train$labels)
+mydf20 = data.frame(
+  y = ifelse(allm$train$labels == 4, 1, 0),
+  pca20$x
+)
+
+m20 = glm(y~., data=mydf20, family="binomial")
+summary(m20)
+
+```
+Compare predicted probabilities (5 PCs vs. 20 PCs)
+```{r}
+par(mfrow=c(1,2))
+
+boxplot(split(predict(m1, type="response"), mydf$y),
+        main="5 PCs", ylim=c(0,1))
+
+boxplot(split(predict(m20, type="response"), mydf20$y),
+        main="20 PCs", ylim=c(0,1))
+
+par(mfrow=c(1,1))
+```
+```{r}
+#| fig-width: 8
+#| fig-height: 8
+
+par(mfrow=c(4,4), mar=c(0.5,0.5,0.5,0.5))
+
+inds20 = tail(order(predict(m20, type="response")), 16)
+
+for (i in 1:16)
+  image(matrix(allm$train$images[inds20[i],], 28)[,28:1],
+        col=gray.colors(256),
+        axes=FALSE,
+        asp=1)
+
+par(mfrow=c(1,1))
+```
+# From Yi Wang
+
+```{r}
+test5 = predict(pca, newdata=allm$test$images * 1.0)
+test20 = predict(pca20, newdata=allm$test$images * 1.0)
+
+test_y = ifelse(allm$test$labels == 4, 1, 0)
+
+pred5 = predict(m1, newdata=as.data.frame(test5),
+                type="response")
+
+pred20 = predict(m20, newdata=as.data.frame(test20),
+                 type="response")
+
+mean((pred5 > 0.5) == test_y)
+mean((pred20 > 0.5) == test_y)
+```
+
+
+In conclusion, the model with 20 PCs shows a clearer separation between digit 4 and other digits than the model with 5 PCs. The test accuracy also increases from 90.72% to 96.69%, suggesting that retaining more principal components helps the model better distinguish digit 4 and generalize to unseen data.
+
+
+Explore misclassified digits
+```{r}
+#| fig-width: 8
+#| fig-height: 8
+
+probs = predict(m20, type="response")
+non4 = which(mydf20$y == 0)
+inds_wrong = tail(non4[order(probs[non4])], 16)
+
+par(mfrow=c(4,4), mar=c(1,1,2,1))
+
+for (i in 1:16)
+  image(matrix(allm$train$images[inds_wrong[i],], 28)[,28:1],
+        col=gray.colors(256),
+        axes=FALSE,
+        asp=1,
+        main=allm$train$labels[inds_wrong[i]])
+
+par(mfrow=c(1,1))
+```
+
+
+
+
 
 # PR From Lynn Bi
 
@@ -86,6 +311,51 @@ for (d in 0:9) {
 }
 
 par(mfrow=c(1,1))
+```
+
+```{r}
+labels <- factor(allm$train$labels)  # Treat digit labels as categories.
+digit_colors <- hcl.colors(nlevels(labels), "Dark 3")  # Choose a color per digit.
+
+# UMAP: Uniform Manifold Approximation and Projection
+# prepare inputs for the 2D visualization with 10 PCAs created
+u <- umap(
+  pca$x[, 1:10],   # Use the first 10 PCA components for each image
+  n_neighbors = 15, # Adjacent neighbors are the 15 images close by
+  min_dist = 0.1    # Make the distance between points rather small
+)
+
+# Save current graphics settings, then widen the right margin for the legend.
+old_par <- par(mar = c(5, 4, 4, 9), xpd = NA)
+
+# Add a little padding around the full range of UMAP coordinates.
+x_limits <- range(u[, 1]) + c(-0.5, 0.5)
+y_limits <- range(u[, 2]) + c(-0.5, 0.5)
+
+plot(
+  u[, 1], u[, 2],
+  xlim = x_limits,
+  ylim = y_limits,
+  col = digit_colors[as.integer(labels)],
+  pch = 16,
+  cex = 0.3,
+  xlab = "UMAP1",
+  ylab = "UMAP2"
+)
+
+# Place the full legend in the extra space to the right of the plot.
+legend(
+  x = par("usr")[2] + 0.03 * diff(par("usr")[1:2]),
+  y = par("usr")[4],
+  xjust = 0,
+  yjust = 1,
+  legend = levels(labels),
+  col = digit_colors,
+  pch = 16,
+  title = "Digit"
+)
+
+par(old_par)  # Restore the original graphics settings.
 ```
 
 # Here is material from Leo's PR
@@ -142,3 +412,30 @@ round(100*cumsum(pcaR$sdev^2)[ks]/pcaR$totalvar, 1)   # % of pixel variance kept
 With k = 5 (the number used by `m1`) only about a third of the pixel variance is
 kept, and the 4 is rebuilt as a blurry loop that looks like a 9. By k = 20 most
 digits are readable, and by k = 50 the reconstructions are close to the originals.
+# Effect of the Number of Clusters - Yizhi Zhang
+#In the original code, we used 10 clusters because there are 10 different digits in the MNIST dataset. However, I want to see how changing the number of clusters affects the clustering results. I will compare 5, 10, 15, and 20 clusters using the first 5 PCs.
+
+```{r}
+x <- pca$x[, 1:5]
+y <- allm$train$labels
+
+set.seed(260)
+cl5 <- kmeans(x, 5, nstart = 10, iter.max = 50)
+cl10 <- kmeans(x, 10, nstart = 10, iter.max = 50)
+cl15 <- kmeans(x, 15, nstart = 10, iter.max = 50)
+cl20 <- kmeans(x, 20, nstart = 10, iter.max = 50)
+
+library(mclust)
+a5 <- adjustedRandIndex(cl5$cluster, y)
+a10 <- adjustedRandIndex(cl10$cluster, y)
+a15 <- adjustedRandIndex(cl15$cluster, y)
+a20 <- adjustedRandIndex(cl20$cluster, y)
+
+k <- c(5, 10, 15, 20)
+ari <- c(a5, a10, a15, a20)
+data.frame(k, ari)
+par(mfrow = c(1,1))
+plot(k, ari, type = "b",
+     xlab = "Number of Clusters", ylab = "Adjusted Rand Index")
+```
+
